@@ -1,40 +1,50 @@
-/**
- * ARCHIVO PRINCIPAL DE LA APLICACIÓN (app.js)
- * Inicializa el servidor Express y conecta los middlewares globales y rutas.
- */
-
 const express = require('express');
-const path = require('path');
-const dotenv = require('dotenv');
-
-// Importación correcta de módulos locales
-const loggerMiddleware = require('./middlewares/logger.middleware.js');
-const mainRouter = require('./routes/router.js');
-
-// Configuración de variables de entorno
-dotenv.config({ path: path.join(__dirname, 'config', '.env') });
-
 const app = express();
-const PORT = process.env.PORT || 3000;
+const path = require('path');
+const fs = require('fs');
+const sequelize = require('./config/database');
+const router = require('./routes/router');
+const fileUpload = require('express-fileupload');
 
-// Middlewares para procesar datos
+// Middlewares obligatorios para capturar JSON
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// Registro de accesos en archivo plano
-app.use(loggerMiddleware);
-
-// Servir archivos estáticos de la carpeta public
-app.use(express.static(path.join(__dirname, 'public')));
-
-// Enrutador principal
-app.use('/', mainRouter);
-
-// Inicialización formal del servidor
-app.listen(PORT, () => {
-    console.log(`==============================================`);
-    console.log(`🚀 Servidor iniciado exitosamente.`);
-    console.log(`🌍 Escuchando en el puerto: ${PORT}`);
-    console.log(`💻 Modo de desarrollo activo.`);
-    console.log(`==============================================`);
+// REQUERIMIENTO MÓDULO 6: Persistencia básica en archivos planos (Generador de Logs)
+app.use((req, res, next) => {
+    const logEntry = `[${new Date().toISOString()}] Método: ${req.method} | Ruta: ${req.url}\n`;
+    fs.appendFileSync(path.join(__dirname, 'logs.txt'), logEntry);
+    next();
 });
+
+// REQUERIMIENTO MÓDULO 8: Middleware para habilitar subida de archivos
+app.use(fileUpload({
+    limits: { fileSize: 2 * 1024 * 1024 }, // Límite de tamaño: 2MB
+    abortOnLimit: true
+}));
+
+// Servir la carpeta de subidas de forma estática/pública
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+// Crear carpetas necesarias automáticamente si no existen al arrancar
+if (!fs.existsSync(path.join(__dirname, 'uploads'))) {
+    fs.mkdirSync(path.join(__dirname, 'uploads'));
+}
+
+// Conectar las rutas unificadas
+app.use(router);
+
+const PORT = 3000;
+
+// Sincronizar modelos actualizando columnas automáticamente sin borrar datos
+sequelize.sync({ alter: true })
+    .then(() => {
+        console.log('--- Conexión exitosa a PostgreSQL con Sequelize ---');
+        console.log('--- Columnas actualizadas correctamente en las tablas ---');
+        app.listen(PORT, () => {
+            console.log(`🚀 Servidor final corriendo con éxito en http://localhost:${PORT}`);
+        });
+    })
+    .catch(err => {
+        console.error('❌ Error fatal en la base de datos:', err);
+    });
